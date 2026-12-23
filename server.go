@@ -18,6 +18,7 @@ import (
 	rice "github.com/GeertJohan/go.rice"
 	"github.com/goji/httpauth"
 
+	"github.com/cortesi/devd/fileserver"
 	"github.com/cortesi/devd/httpctx"
 	"github.com/cortesi/devd/inject"
 	"github.com/cortesi/devd/livereload"
@@ -135,6 +136,8 @@ func CredentialsFromSpec(spec string) (*Credentials, error) {
 // Devd represents the devd server options
 type Devd struct {
 	Routes RouteCollection
+	// SPA serves the root index.html for missing static paths.
+	SPA bool
 
 	// Shaping
 	Latency       int
@@ -284,11 +287,11 @@ func (dd *Devd) Router(logger termlog.TermLog, templates *template.Template) (ht
 		if match == "/" {
 			hasGlobal = true
 		}
-		handler := dd.WrapHandler(
-			logger,
-			route.Endpoint.Handler(route.Path, templates, ci),
-		)
-		mux.Handle(match, handler)
+		handler := route.Endpoint.Handler(route.Path, templates, ci)
+		if fs, ok := handler.(*fileserver.FileServer); dd.SPA && ok {
+			handler = httpctx.HandlerFunc(fs.ServeSPAHTTPContext)
+		}
+		mux.Handle(match, dd.WrapHandler(logger, handler))
 	}
 	if dd.HasLivereload() {
 		lr := livereload.NewServer("livereload", logger)

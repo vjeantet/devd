@@ -229,6 +229,20 @@ devd :8888
 
 ```
 
+### Serving a single-page application
+
+Use `--spa` to serve a built single-page application from a directory containing
+`index.html`.
+
+```sh
+devd --spa ./dist
+```
+
+For `GET` and `HEAD` requests to missing paths, devd serves the static route's
+root `index.html` at the requested URL so the client-side router can handle it.
+Existing files and directories are served as usual. Matching `--notfound`
+overrides take precedence when they can serve a replacement file.
+
 ### Serving default content for files not found
 
 The **--notfound** flag can be passed multiple times, and specifies a set of

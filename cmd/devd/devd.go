@@ -45,6 +45,10 @@ func main() {
 		Short('f').
 		Strings()
 
+	spa := kingpin.Flag("spa", "Serve index.html for missing paths in static routes").
+		Short('S').
+		Bool()
+
 	logHeaders := kingpin.Flag("logheaders", "Log headers").
 		Short('H').
 		Default("false").
@@ -195,6 +199,8 @@ func main() {
 	}
 
 	dd := devd.Devd{
+		SPA: *spa,
+
 		// Shaping
 		Latency:       *latency,
 		DownKbps:      *downKbps,

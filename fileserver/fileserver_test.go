@@ -44,7 +44,7 @@ func ServeFile(w http.ResponseWriter, r *http.Request, name string) {
 		[]routespec.RouteSpec{},
 		"",
 	}
-	fs.serveFile(logger, w, r, file, false)
+	fs.serveFile(logger, w, r, file, false, false)
 }
 
 func ServeContent(w http.ResponseWriter, req *http.Request, name string, modtime time.Time, content io.ReadSeeker) error {

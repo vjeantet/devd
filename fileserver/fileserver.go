@@ -26,6 +26,7 @@ import (
 )
 
 const sniffLen = 512
+const indexPage = "/index.html"
 
 func rawHeaderGet(h http.Header, key string) string {
 	if v := h[key]; len(v) > 0 {
@@ -247,6 +248,19 @@ func (fserver *FileServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (fserver *FileServer) ServeHTTPContext(
 	ctx context.Context, w http.ResponseWriter, r *http.Request,
 ) {
+	fserver.serveHTTPContext(ctx, w, r, false)
+}
+
+// ServeSPAHTTPContext serves the root index.html for missing GET and HEAD paths.
+func (fserver *FileServer) ServeSPAHTTPContext(
+	ctx context.Context, w http.ResponseWriter, r *http.Request,
+) {
+	fserver.serveHTTPContext(ctx, w, r, true)
+}
+
+func (fserver *FileServer) serveHTTPContext(
+	ctx context.Context, w http.ResponseWriter, r *http.Request, spa bool,
+) {
 	logger := termlog.FromContext(ctx)
 	logger.SayAs("debug", "debug fileserver: serving with FileServer...")
 
@@ -254,7 +268,7 @@ func (fserver *FileServer) ServeHTTPContext(
 	if !strings.HasPrefix(upath, "/") {
 		upath = "/" + upath
 	}
-	fserver.serveFile(logger, w, r, path.Clean(upath), true)
+	fserver.serveFile(logger, w, r, path.Clean(upath), true, spa)
 }
 
 // Given a path and a "not found" over-ride specification, return an array of
@@ -354,7 +368,18 @@ func (fserver *FileServer) notFound(
 	r *http.Request,
 	name string,
 	dir *http.File,
+	spa bool,
 ) (err error) {
+	serveMissing := func() error {
+		if spa && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			next, err := fserver.serveNotFoundFile(w, r, indexPage)
+			if !next {
+				return err
+			}
+		}
+		return fserver.serve404(w)
+	}
+
 	sm := http.NewServeMux()
 	seen := make(map[string]bool)
 	for _, nfr := range fserver.NotFoundRoutes {
@@ -374,7 +399,7 @@ func (fserver *FileServer) notFound(
 							}
 						}
 					}
-					err = fserver.serve404(w)
+					err = serveMissing()
 					if err != nil {
 						logger.Shout("Internal error: %s", err)
 					}
@@ -398,7 +423,7 @@ func (fserver *FileServer) notFound(
 					fserver.dirList(logger, response, name, *dir)
 					return
 				}
-				err = fserver.serve404(w)
+				err = serveMissing()
 				if err != nil {
 					logger.Shout("Internal error: %s", err)
 				}
@@ -445,13 +470,13 @@ func (fserver *FileServer) serveFile(
 	r *http.Request,
 	name string,
 	redirect bool,
+	spa bool,
 ) {
-	const indexPage = "/index.html"
-
 	// redirect .../index.html to .../
 	// can't use Redirect() because that would make the path absolute,
 	// which would be a problem running under StripPrefix
-	if strings.HasSuffix(r.URL.Path, indexPage) {
+	indexRequest := strings.HasSuffix(r.URL.Path, indexPage)
+	if indexRequest && !spa {
 		logger.SayAs(
 			"debug", "debug fileserver: redirecting %s -> ./", indexPage,
 		)
@@ -462,19 +487,25 @@ func (fserver *FileServer) serveFile(
 	f, err := fserver.Root.Open(name)
 	if err != nil {
 		logger.WarnAs("debug", "debug fileserver: %s", err)
-		if err := fserver.notFound(logger, w, r, name, nil); err != nil {
+		if err := fserver.notFound(logger, w, r, name, nil, spa && errors.Is(err, os.ErrNotExist)); err != nil {
 			logger.Shout("Internal error: %s", err)
 		}
 		return
 	}
 	defer func() { _ = f.Close() }()
 
-	d, err1 := f.Stat()
-	if err1 != nil {
+	d, err := f.Stat()
+	if err != nil {
 		logger.WarnAs("debug", "debug fileserver: %s", err)
-		if err := fserver.notFound(logger, w, r, name, nil); err != nil {
+		if err := fserver.notFound(logger, w, r, name, nil, spa && errors.Is(err, os.ErrNotExist)); err != nil {
 			logger.Shout("Internal error: %s", err)
 		}
+		return
+	}
+
+	// An existing index keeps its canonical URL in SPA mode as well.
+	if indexRequest {
+		localRedirect(w, r, "./")
 		return
 	}
 
@@ -512,7 +543,7 @@ func (fserver *FileServer) serveFile(
 
 	// Still a directory? (we didn't find an index.html file)
 	if d.IsDir() {
-		if err := fserver.notFound(logger, w, r, name, &f); err != nil {
+		if err := fserver.notFound(logger, w, r, name, &f, false); err != nil {
 			logger.Shout("Internal error: %s", err)
 		}
 		return
