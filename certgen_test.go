@@ -1,27 +1,29 @@
 package devd
 
 import (
-	"io/ioutil"
-	"os"
-	"path"
+	"crypto/x509"
+	"path/filepath"
 	"testing"
 )
 
 func TestGenerateCert(t *testing.T) {
-	d, err := ioutil.TempDir("", "devdtest")
-	if err != nil {
-		t.Error(err)
-		return
-	}
-	defer func() { _ = os.Remove(d) }()
-	dst := path.Join(d, "certbundle")
-	err = GenerateCert(dst)
-	if err != nil {
-		t.Error(err)
+	dst := filepath.Join(t.TempDir(), "certbundle")
+	if err := GenerateCert(dst); err != nil {
+		t.Fatal(err)
 	}
 
-	_, err = getTLSConfig(dst)
+	config, err := getTLSConfig(dst)
 	if err != nil {
-		t.Error(err)
+		t.Fatal(err)
+	}
+
+	cert, err := x509.ParseCertificate(config.Certificates[0].Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"localhost", "127.0.0.1", "app.localhost", "app.local"} {
+		if err := cert.VerifyHostname(host); err != nil {
+			t.Errorf("VerifyHostname(%q): %v", host, err)
+		}
 	}
 }

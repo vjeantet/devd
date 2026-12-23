@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"math/big"
+	"net"
 	"os"
 	"time"
 )
@@ -38,9 +39,9 @@ func GenerateCert(dst string) error {
 		KeyUsage:              x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
+		DNSNames:              []string{"localhost", "*.localhost", "*.local"},
+		IPAddresses:           []net.IP{net.IPv4(127, 0, 0, 1)},
 	}
-	template.DNSNames = append(template.DNSNames, "localhost")
-	template.DNSNames = append(template.DNSNames, "*.localhost")
 
 	derBytes, err := x509.CreateCertificate(
 		rand.Reader,
