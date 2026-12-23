@@ -3,16 +3,19 @@
 package livereload
 
 import (
+	"embed"
 	"net/http"
 	"regexp"
 	"strings"
 	"sync"
 
-	"github.com/GeertJohan/go.rice"
 	"github.com/cortesi/devd/inject"
 	"github.com/cortesi/termlog"
 	"github.com/gorilla/websocket"
 )
+
+//go:embed static/client.js static/LICENSE
+var assets embed.FS
 
 // Reloader triggers a reload
 type Reloader interface {
@@ -129,10 +132,14 @@ func (s *Server) Watch(ch chan []string) {
 
 // ServeScript is a handler function that serves the livereload JavaScript file
 func (s *Server) ServeScript(rw http.ResponseWriter, req *http.Request) {
-	rw.Header().Set("Content-Type", "application/javascript")
-	clientBox := rice.MustFindBox("static")
-	_, err := rw.Write(clientBox.MustBytes("client.js"))
+	client, err := assets.ReadFile("static/client.js")
 	if err != nil {
+		s.logger.Warn("Error loading livereload script: %s", err)
+		http.Error(rw, "Could not load livereload script", http.StatusInternalServerError)
+		return
+	}
+	rw.Header().Set("Content-Type", "application/javascript")
+	if _, err := rw.Write(client); err != nil {
 		s.logger.Warn("Error serving livereload script: %s", err)
 	}
 }
