@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Release devd and update its Homebrew formula.
+#
+# Usage: scripts/release <version>     (e.g. 26.2)
+#
+# Before running: commit your changes, with their notes under a "# Unreleased"
+# heading in CHANGELOG.md. Nothing is committed or pushed before you confirm.
+# If the tag was pushed but the tap update failed, run the same command again.
+#
+# Environment:
+#   TAP_DIR   Local clone of homebrew-tap. Defaults to ../homebrew-tap.
+
+set -euo pipefail
+
+die() { echo "error: $*" >&2; exit 1; }
+
+[[ $# -eq 1 ]] || die "usage: $0 <version>   (e.g. 26.2)"
+ver="${1#v}"
+[[ "$ver" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || die "unexpected version: $1"
+tag="v$ver"
+
+cd "$(dirname "$0")/.."
+tap="${TAP_DIR:-../homebrew-tap}"
+formula="$tap/Formula/devd.rb"
+url="https://github.com/vjeantet/devd/archive/refs/tags/$tag.tar.gz"
+# Ignore any local vendor directory: it is not tracked.
+export GOFLAGS=-mod=readonly
+
+# check_repo <dir> <branch>: right branch, no tracked changes, not behind origin.
+check_repo() {
+  [[ "$(git -C "$1" symbolic-ref --short HEAD)" == "$2" ]] || die "$1 is not on $2"
+  [[ -z "$(git -C "$1" status --porcelain --untracked-files=no)" ]] || die "$1 has uncommitted changes"
+  git -C "$1" fetch --quiet origin "$2"
+  git -C "$1" merge-base --is-ancestor FETCH_HEAD HEAD || die "$1 is behind origin/$2: pull first"
+}
+
+code_version() { sed -n 's/^[[:space:]]*Version *= "\(.*\)"$/\1/p' server.go; }
+
+[[ -f "$formula" ]] || die "formula not found: $formula (set TAP_DIR)"
+check_repo . master
+check_repo "$tap" main
+
+remote_tag="$(git ls-remote --tags origin "refs/tags/$tag")"
+if [[ -n "$remote_tag" ]]; then
+  [[ "$(code_version)" == "$ver" ]] || die "$tag is already published, but server.go says $(code_version)"
+  echo "$tag is already published: updating the formula only."
+else
+  ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null || die "$tag exists locally but not on origin: run git push --atomic origin master $tag, then this command again"
+  grep -qx '# Unreleased' CHANGELOG.md || die "no '# Unreleased' heading in CHANGELOG.md"
+
+  trap 'git checkout --quiet HEAD -- server.go CHANGELOG.md' EXIT
+  sed -i.bak "s/^\([[:space:]]*Version *= \)\".*\"$/\1\"$ver\"/" server.go
+  sed -i.bak "s/^# Unreleased$/# $tag: $(LC_ALL=C date '+%-d %B %Y')/" CHANGELOG.md
+  rm server.go.bak CHANGELOG.md.bak
+  [[ "$(code_version)" == "$ver" ]] || die "could not set Version in server.go"
+
+  [[ -z "$(git ls-files '*.go' | xargs gofmt -l)" ]] || die "run gofmt first"
+  go vet ./... & vet=$!
+  go test -race -timeout 60s ./... & tests=$!
+  failed=
+  wait "$vet" || failed="go vet"
+  wait "$tests" || failed="${failed:+$failed and }tests"
+  [[ -z "$failed" ]] || die "$failed failed"
+
+  git --no-pager diff
+  echo "Commits to push:"
+  git --no-pager log --oneline FETCH_HEAD..HEAD
+  read -r -p "Commit, tag $tag, and push devd and homebrew-tap? [y/N] " answer
+  [[ "$answer" == [yY] ]] || die "cancelled"
+
+  git commit --quiet -m "Release $tag" -- server.go CHANGELOG.md
+  trap - EXIT
+  git tag -a "$tag" -m "$tag"
+  git push --atomic origin master "$tag"
+fi
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+curl -fsSL --retry 5 --retry-all-errors -o "$tmp/src.tar.gz" "$url"
+sha="$(shasum -a 256 "$tmp/src.tar.gz" | cut -d' ' -f1)"
+
+sed -i.bak -e "s|^  url \".*\"$|  url \"$url\"|" -e "s|^  sha256 \".*\"$|  sha256 \"$sha\"|" "$formula"
+rm "$formula.bak"
+grep -qF "\"$url\"" "$formula" && grep -qF "\"$sha\"" "$formula" || die "could not update $formula"
+
+if [[ -n "$(git -C "$tap" status --porcelain --untracked-files=no)" ]]; then
+  git -C "$tap" commit --quiet -m "Update devd to $ver" -- Formula/devd.rb
+fi
+git -C "$tap" push origin main
+
+echo "devd $ver is released. To check it:"
+echo "  brew update && brew upgrade vjeantet/tap/devd && brew test vjeantet/tap/devd"
