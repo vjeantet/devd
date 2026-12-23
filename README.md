@@ -324,6 +324,9 @@ Class      | Meaning
 
 ## About reverse proxying
 
+Devd forwards WebSocket connections on proxy routes, including those used for
+hot module replacement by development servers such as Vite.
+
 Devd does not validate upstream SSL certificates when reverse proxying. For our
 use case, development servers will usually be running locally, often with
 self-signed certificates for testing. You shouldn't use devd in cases where

@@ -42,6 +42,19 @@ func StripPrefix(prefix string, h Handler) Handler {
 	}
 	return HandlerFunc(func(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 		if p := strings.TrimPrefix(r.URL.Path, prefix); len(p) < len(r.URL.Path) {
+			if r.URL.RawPath != "" {
+				escaped := r.URL.EscapedPath()
+				// Each byte of the decoded prefix occupies one or three bytes in escaped.
+				end := 0
+				for range len(prefix) {
+					if escaped[end] == '%' {
+						end += 3
+					} else {
+						end++
+					}
+				}
+				r.URL.RawPath = escaped[end:]
+			}
 			r.URL.Path = p
 			h.ServeHTTPContext(ctx, w, r)
 		}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"net/url"
 	"strconv"
 	"strings"
@@ -17,8 +18,10 @@ import (
 	"golang.org/x/net/context"
 
 	"github.com/cortesi/devd/inject"
+	"github.com/cortesi/devd/timer"
 	"github.com/cortesi/termlog"
 	humanize "github.com/dustin/go-humanize"
+	"github.com/gorilla/websocket"
 )
 
 // onExitFlushLoop is a callback set by tests to detect the state of the
@@ -72,7 +75,13 @@ func NewSingleHostReverseProxy(target *url.URL, ci inject.CopyInject) *ReversePr
 	targetQuery := target.RawQuery
 	director := func(req *http.Request) {
 		req.URL.Host = target.Host
-		req.URL.Path = singleJoiningSlash(target.Path, req.URL.Path)
+		if target.RawPath == "" && req.URL.RawPath == "" {
+			req.URL.Path = singleJoiningSlash(target.Path, req.URL.Path)
+		} else {
+			req.URL.RawPath = singleJoiningSlash(target.EscapedPath(), req.URL.EscapedPath())
+			// EscapedPath returns valid escapes, and joining only changes literal slashes.
+			req.URL.Path, _ = url.PathUnescape(req.URL.RawPath)
+		}
 		if req.Header.Get("X-Forwarded-Host") == "" {
 			req.Header.Set("X-Forwarded-Host", req.Host)
 		}
@@ -121,6 +130,31 @@ func (p *ReverseProxy) ServeHTTPContext(
 	ctx context.Context, rw http.ResponseWriter, req *http.Request,
 ) {
 	log := termlog.FromContext(ctx)
+	if req.Method == http.MethodGet && websocket.IsWebSocketUpgrade(req) {
+		// Let the standard proxy relay the upgrade and copy the stream in both directions.
+		proxy := httputil.ReverseProxy{
+			Director:      p.Director,
+			Transport:     p.Transport,
+			FlushInterval: p.FlushInterval,
+			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+				log.Shout("reverse proxy error: %v", err)
+				w.WriteHeader(http.StatusInternalServerError)
+			},
+			ModifyResponse: func(res *http.Response) error {
+				if res.StatusCode == http.StatusSwitchingProtocols {
+					// The handshake is written directly to the hijacked connection.
+					log.Say("<- %s", res.Status)
+					timings := timer.FromContext(ctx)
+					timings.ResponseHeaders()
+					timings.ResponseDone()
+				}
+				return nil
+			},
+		}
+		proxy.ServeHTTP(rw, req)
+		return
+	}
+
 	transport := p.Transport
 	if transport == nil {
 		transport = http.DefaultTransport

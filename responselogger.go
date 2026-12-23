@@ -82,6 +82,11 @@ func (rl *ResponseLogWriter) WriteHeader(code int) {
 	rl.Timer.ResponseDone()
 }
 
+// Unwrap gives http.ResponseController access to the wrapped writer.
+func (rl *ResponseLogWriter) Unwrap() http.ResponseWriter {
+	return rl.Resp
+}
+
 func (rl *ResponseLogWriter) Flush() {
 	if rl.Flusher != nil {
 		rl.Flusher.Flush()
