@@ -9,6 +9,14 @@
 
 # Install
 
+Install this fork with Homebrew (built from source):
+
+```sh
+brew install vjeantet/tap/devd
+```
+
+The options below install the original version, from cortesi/devd.
+
 Go to the [releases page](https://github.com/cortesi/devd/releases/latest), download the package for your OS, and copy the binary to somewhere on your PATH.
 
 If you have a working Go installation, you can also install by doing

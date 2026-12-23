@@ -29,7 +29,7 @@ import (
 
 const (
 	// Version is the current version of devd
-	Version  = "0.9"
+	Version  = "26.1"
 	portLow  = 8000
 	portHigh = 10000
 )

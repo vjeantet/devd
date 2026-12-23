@@ -1,5 +1,15 @@
-# Unreleased
+# v26.1: 23 December 2026
 
+First release of the vjeantet/devd fork, which uses its own version numbers.
+
+* Add SPA fallback for static routes
+* Open a specified route in the browser
+* Relay WebSocket connections on reverse proxy routes
+* Support byte ranges for static files
+* Embed templates and the LiveReload client with Go
+* Add loopback IP and .local SANs to generated certificates
+* Use localhost instead of devd.io for local routing
+* Use the HTTPS scheme when a certificate file is specified
 * Improves CORS support. Allows connections with credentials that were
   previously refused. See
   <https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS/Errors/CORSNotSupportingCredentials>
