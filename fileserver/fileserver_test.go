@@ -58,7 +58,7 @@ func ServeContent(w http.ResponseWriter, req *http.Request, name string, modtime
 		}
 		return size, nil
 	}
-	return serveContent(inject.CopyInject{}, w, req, name, modtime, sizeFunc, content)
+	return serveContent(inject.CopyInject{}, w, req, name, modtime, sizeFunc, content, true)
 }
 
 const (

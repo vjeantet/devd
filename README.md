@@ -216,6 +216,9 @@ directory tree directly under **localhost**:
 devd ./static
 ```
 
+Byte-range requests are supported for static files served as-is. Responses that
+inject LiveReload or substitute a file for a missing route are served in full.
+
 Similarly, a simple reverse proxy can be started like this:
 
 ```

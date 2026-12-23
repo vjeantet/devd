@@ -94,16 +94,11 @@ var errSeeker = errors.New("seeker can't seek")
 // if modtime.IsZero(), modtime is unknown.
 // content must be seeked to the beginning of the file.
 // The sizeFunc is called at most once. Its error, if any, is sent in the HTTP response.
-func serveContent(ci inject.CopyInject, w http.ResponseWriter, r *http.Request, name string, modtime time.Time, sizeFunc func() (int64, error), content io.ReadSeeker) error {
-	if checkLastModified(w, r, modtime) {
+func serveContent(ci inject.CopyInject, w http.ResponseWriter, r *http.Request, name string, modtime time.Time, sizeFunc func() (int64, error), content io.ReadSeeker, allowRanges bool) error {
+	rangeRequest := allowRanges && r.Method == http.MethodGet && r.Header.Get("Range") != ""
+	if !rangeRequest && (checkLastModified(w, r, modtime) || checkETag(w, r)) {
 		return nil
 	}
-	done := checkETag(w, r)
-	if done {
-		return nil
-	}
-
-	code := http.StatusOK
 
 	// If Content-Type isn't set, use the file's extension to find it, but
 	// if the Content-Type is unset explicitly, do not sniff the type.
@@ -133,14 +128,30 @@ func serveContent(ci inject.CopyInject, w http.ResponseWriter, r *http.Request, 
 		return err
 	}
 
+	injecting := injector.Found()
+	if rangeRequest && !injecting {
+		// Sniff may have already read some bytes from content.
+		if _, err := content.Seek(0, io.SeekStart); err != nil {
+			http.Error(w, errSeeker.Error(), http.StatusInternalServerError)
+			return err
+		}
+		http.ServeContent(w, r, name, modtime, content)
+		return nil
+	}
+	if rangeRequest && (checkLastModified(w, r, modtime) || checkETag(w, r)) {
+		return nil
+	}
+
 	size, err := sizeFunc()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return err
 	}
 
-	if injector.Found() {
-		size = size + int64(injector.Extra())
+	if injecting {
+		size += int64(injector.Extra())
+	} else if allowRanges && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		w.Header().Set("Accept-Ranges", "bytes")
 	}
 
 	if size >= 0 {
@@ -149,8 +160,8 @@ func serveContent(ci inject.CopyInject, w http.ResponseWriter, r *http.Request, 
 		}
 	}
 
-	w.WriteHeader(code)
-	if r.Method != "HEAD" {
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
 		_, err := injector.Copy(w)
 		if err != nil {
 			return err
@@ -456,7 +467,7 @@ func (fserver *FileServer) serveNotFoundFile(
 
 	// serverContent will check modification time
 	sizeFunc := func() (int64, error) { return d.Size(), nil }
-	err = serveContent(fserver.Inject, w, r, d.Name(), d.ModTime(), sizeFunc, f)
+	err = serveContent(fserver.Inject, w, r, d.Name(), d.ModTime(), sizeFunc, f, false)
 	if err != nil {
 		return false, fmt.Errorf("Error serving file: %s", err)
 	}
@@ -551,7 +562,7 @@ func (fserver *FileServer) serveFile(
 
 	// serverContent will check modification time
 	sizeFunc := func() (int64, error) { return d.Size(), nil }
-	err = serveContent(fserver.Inject, w, r, d.Name(), d.ModTime(), sizeFunc, f)
+	err = serveContent(fserver.Inject, w, r, d.Name(), d.ModTime(), sizeFunc, f, true)
 	if err != nil {
 		logger.Warn("Error serving file: %s", err)
 	}
