@@ -1,16 +1,38 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
+	"strings"
 
 	"github.com/cortesi/devd"
 	"github.com/cortesi/termlog"
 	"github.com/mitchellh/go-homedir"
-	"github.com/toqueteos/webbrowser"
 	"gopkg.in/alecthomas/kingpin.v2"
 )
+
+func browserURL(serverURL, openPath string) (string, error) {
+	if openPath == "" {
+		return serverURL, nil
+	}
+
+	route, err := url.Parse(openPath)
+	if err != nil {
+		return "", err
+	}
+	if route.IsAbs() || strings.HasPrefix(openPath, "//") {
+		return "", fmt.Errorf("expected a path on the devd server, got %q", openPath)
+	}
+
+	base, err := url.Parse(serverURL)
+	if err != nil {
+		return "", err
+	}
+	return base.ResolveReference(route).String(), nil
+}
 
 func main() {
 	address := kingpin.Flag("address", "Address to listen on").
@@ -86,6 +108,10 @@ func main() {
 		Short('o').
 		Default("false").
 		Bool()
+
+	openPath := kingpin.Flag("open-path", "Path to open on the server when used with --open").
+		PlaceHolder("PATH").
+		String()
 
 	port := kingpin.Flag(
 		"port",
@@ -272,12 +298,17 @@ func main() {
 		*port,
 		*certFile,
 		logger,
-		func(url string) {
-			if *openBrowser {
-				err := webbrowser.Open(url)
-				if err != nil {
-					kingpin.Fatalf("Failed to open browser: %s", err)
-				}
+		func(serverURL string) {
+			if !*openBrowser {
+				return
+			}
+			target, err := browserURL(serverURL, *openPath)
+			if err != nil {
+				kingpin.Fatalf("Invalid --open-path: %s", err)
+				return
+			}
+			if err := openBrowserURL(target); err != nil {
+				kingpin.Fatalf("Failed to open browser: %s", err)
 			}
 		},
 	)

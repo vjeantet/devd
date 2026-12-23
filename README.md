@@ -243,6 +243,13 @@ root `index.html` at the requested URL so the client-side router can handle it.
 Existing files and directories are served as usual. Matching `--notfound`
 overrides take precedence when they can serve a replacement file.
 
+Pass `--open-path` with `--open` (or `-o`) to open a specific route on the
+server at startup. The path can include a query string and fragment.
+
+```sh
+devd --spa --open --open-path '/dashboard?tab=activity#recent' ./dist
+```
+
 ### Serving default content for files not found
 
 The **--notfound** flag can be passed multiple times, and specifies a set of
